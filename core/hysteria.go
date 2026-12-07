@@ -247,7 +247,7 @@ func (node *HysteriaNode) ToShare() string {
 	return node.buildBaseShareURI(
 		string(node.Type()),
 		func(builder *strings.Builder) {
-			builder.WriteString(node.Password)
+			builder.WriteString(url.User(node.Password).String())
 			builder.WriteString("@")
 		},
 		func(builder *strings.Builder) {
@@ -303,6 +303,10 @@ func (node *HysteriaNode) FromShare(s string) error {
 	setTLS(values, &node.TLSConfig)
 	if parse.User != nil {
 		node.Password = parse.User.Username()
+		// Older links store the opaque HY2 authentication as user:password.
+		if password, present := parse.User.Password(); present {
+			node.Password += ":" + password
+		}
 	}
 	node.convertValues(values)
 	if err := node.check(); err != nil {

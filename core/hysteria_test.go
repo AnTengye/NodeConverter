@@ -1,9 +1,50 @@
 package core
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
+
+func TestHysteriaNodePreservesAuthentication(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		userinfo string
+		want     string
+	}{
+		{name: "simple", userinfo: "test-password", want: "test-password"},
+		{name: "legacy-colons", userinfo: "test-user:test-password:tail", want: "test-user:test-password:tail"},
+		{name: "escaped-colons", userinfo: "test-user%3Atest-password%3Atail", want: "test-user:test-password:tail"},
+		{name: "escaped-password", userinfo: "test-user:p%40ss%3Aword%25", want: "test-user:p@ss:word%"},
+		{name: "empty-suffix", userinfo: "test-user:", want: "test-user:"},
+		{name: "reserved-characters", userinfo: url.User("user:p@ss/?#%25+中文").String(), want: "user:p@ss/?#%25+中文"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node := NewHYSTERIANode().(*HysteriaNode)
+			if err := node.FromShare("hysteria2://" + tc.userinfo + "@[2001:db8::1]:443?sni=example.com#hy2"); err != nil {
+				t.Fatal(err)
+			}
+			if node.Password != tc.want {
+				t.Fatalf("authentication = %q, want %q", node.Password, tc.want)
+			}
+			share := node.ToShare()
+			parsed, err := url.Parse(share)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parsed.User == nil || parsed.User.Username() != tc.want {
+				t.Fatalf("exported userinfo lost authentication: %s", share)
+			}
+			restored := NewHYSTERIANode().(*HysteriaNode)
+			if err := restored.FromShare(share); err != nil {
+				t.Fatal(err)
+			}
+			if restored.Password != tc.want {
+				t.Fatalf("round-trip authentication = %q, want %q", restored.Password, tc.want)
+			}
+		})
+	}
+}
 
 func TestHysteriaNode_FromShare(t *testing.T) {
 	type fields struct {
