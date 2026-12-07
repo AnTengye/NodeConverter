@@ -25,12 +25,14 @@ const (
 // url	必要	https%3A%2F%2Fwww.xxx.com	指机场所提供的订阅链接或代理节点的分享链接，需要经过 URLEncode 处理
 // config	可选	https%3A%2F%2Fwww.xxx.com	指 外部配置 的地址 (包含分组和规则部分)，需要经过 URLEncode 处理，详见 外部配置 ，当此参数不存在时使用 程序的主程序目录中的配置文件
 type SubReq struct {
-	Target  string `url:"target,required"`
-	Url     string `url:"url,required"`
-	Config  string `url:"config,omitempty"`
-	Exclude string `url:"exclude,omitempty"`
-	Include string `url:"include,omitempty"`
-	Rename  string `url:"rename,omitempty"`
+	Target     string `url:"target,required"`
+	Url        string `url:"url,required"`
+	Config     string `url:"config,omitempty"`
+	Exclude    string `url:"exclude,omitempty"`
+	Include    string `url:"include,omitempty"`
+	Rename     string `url:"rename,omitempty"`
+	List       bool   `url:"list,omitempty"`
+	ManagedURL string `url:"managed_url,omitempty"`
 }
 
 func Sub(ctx iris.Context) {
@@ -104,7 +106,7 @@ func Sub(ctx iris.Context) {
 	}
 	zap.S().Debugw("filter nodes end, start convert", zap.Int("nodes", len(nodes)))
 	// 转换
-	result, err := convertNodes(nodes, req.Target, req.Config)
+	result, err := convertNodes(nodes, req)
 	if err != nil {
 		zap.S().Errorw("sub request conversion failed",
 			"target", req.Target,
@@ -120,10 +122,16 @@ func Sub(ctx iris.Context) {
 
 }
 
-func convertNodes(nodes []core.Node, target string, config string) (string, error) {
+func convertNodes(nodes []core.Node, req SubReq) (string, error) {
+	target := strings.ToLower(strings.TrimSpace(req.Target))
+	config := req.Config
 	switch target {
-	case "clash", "clashmeta":
-		clash := core.NewClash(target)
+	case "clash", "clashmeta", "mihomo", "stash":
+		kernel := core.ClashKernelClashMeta
+		if target == "clash" {
+			kernel = core.ClashKernelClash
+		}
+		clash := core.NewClash(kernel)
 		if config != "" {
 			configBytes, err := network.CacheGET(config)
 			if err != nil {
@@ -140,7 +148,7 @@ func convertNodes(nodes []core.Node, target string, config string) (string, erro
 				return "", fmt.Errorf("new clash with template error: %v", err)
 			}
 		}
-		if target == core.ClashKernelClash {
+		if kernel == core.ClashKernelClash {
 			// clash 只支持 trojan/shadowsocks/vmess
 			filterVless := make([]core.Node, 0, len(nodes))
 			for _, v := range nodes {
@@ -156,6 +164,14 @@ func convertNodes(nodes []core.Node, target string, config string) (string, erro
 			return "", fmt.Errorf("generate clash error: %v", err)
 		}
 		return y, nil
+	case "singbox", "sing-box":
+		return core.RenderSingBox(nodes)
+	case "surge":
+		return core.RenderSurge(nodes, req.List, req.ManagedURL)
+	case "loon":
+		return core.RenderLoon(nodes, req.List)
+	case "quanx", "quantumultx":
+		return core.RenderQuanX(nodes)
 	case string(core.NodeTypeShadowSocks),
 		string(core.NodeTypeVMess),
 		string(core.NodeTypeTrojan),
@@ -163,7 +179,7 @@ func convertNodes(nodes []core.Node, target string, config string) (string, erro
 		string(core.NodeTypeTUIC),
 		string(core.NodeTypeHysteria),
 		string(core.NodeTypeHysteria2),
-		"auto":
+		"auto", "base64", "raw", "v2ray", "uri", "shadowrocket":
 		outputList := make([]string, 0, len(nodes))
 		for _, node := range nodes {
 			outputList = append(outputList, node.ToShare())

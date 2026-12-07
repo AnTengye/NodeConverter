@@ -76,6 +76,9 @@ func main() {
 	defer ac.Close()
 	network.InitResty()
 	app.UseRouter(ac.Handler)
+	app.Get("/version", func(ctx iris.Context) {
+		_, _ = ctx.WriteString("nodeconverter")
+	})
 	app.Get("/sub", handler.Sub)
 	app.Listen(viper.GetString("API.Listen"))
 }
